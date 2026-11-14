@@ -1,0 +1,404 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in,headheight=14pt]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{amssymb}
+\usepackage[font=normalsize,labelfont=rm,skip=6pt]{caption}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,backgrounds,fit}
+\usepackage[colorlinks=true,linkcolor=cobalt,urlcolor=cobalt,citecolor=cobalt]{hyperref}
+
+\definecolor{cobalt}{HTML}{164BAE}
+\definecolor{datagrey}{HTML}{8A8A8A}
+\definecolor{band}{HTML}{F3F5F8}
+
+\setlist{itemsep=1pt,topsep=3pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\nb}[1]{\hyperlink{nb#1}{Notebook #1}}
+\newcommand{\step}[1]{\textbf{#1}}
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{Roper IPA Machine Failure Analysis}\rhead{Varun Ram Narayanan}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\begin{document}
+
+%======================== Title page ========================
+\begin{titlepage}
+\centering
+\vspace*{3.2cm}
+{\LARGE Roper IPA Machine Failure Analysis Report\par}
+\vspace{1.4cm}
+{\large Varun Ram Narayanan\par}
+\vspace{0.4cm}
+{\large Massachusetts Institute of Technology\par}
+\vspace{0.3cm}
+{\large Course Number: 15.572 Analytics Lab\par}
+\vspace{0.3cm}
+{\large Instructor: Prof.\ Abdullah Almaatouq\par}
+\vspace{0.6cm}
+{\large \today\par}
+\end{titlepage}
+
+%======================== Abstract & contents ========================
+\pagenumbering{roman}
+\begin{center}\textbf{Abstract}\end{center}
+\begin{quote}
+\small Roper IPA creates machines that dispense scrubs and linens, maintains their software, and provides service coverage to clients. Its clearView software logs every use of every machine. The company's CEO tasked us with analyzing this previously untapped data for patterns in machine failures. This report presents our failure analysis. We find that about 1 in 15 uses fails, and that four-fifths of failures are stock-outs or mechanical faults, most of them doors. In most machine types, the worst 10\% of machines cause between a fifth and over half of the type's machine faults; they fail for specific reasons (blocked doors on Linen Centers, the arm on scrubEx dispensers, door locks on scrubBank) and largely stay the worst over time. Two types, \texttt{mlc-1} and \texttt{sd-49}, fail across the whole type. Service responds weakly: the worst machines fault 4--12 times as often as the rest but receive only 1.2--2.5 times as many service tickets, and more than a third of machine faults occur on machines that never had a ticket. We close with six recommendations for targeting service, parts and design.
+\end{quote}
+
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+
+%======================== 1 Introduction ========================
+\section{Introduction}
+Roper IPA (IPA) creates machines that dispense scrubs and linens, maintains these devices' operating software, and provides service coverage to clients. Its service is largely reactive: a technician is sent when a hospital calls. The company's CEO tasked us with analyzing its telemetry data from clearView for insights into machine failures. This report covers the first goal of the project: identifying and categorizing the failures the machines record, and finding where they concentrate.
+
+\subsection{Objectives}
+We sought to accomplish the following objectives.
+\begin{enumerate}[label=O\arabic*.,leftmargin=2.2em]
+  \item Define and categorize the failures recorded by IPA's machines, and measure how often each occurs.
+  \item Find where machine faults concentrate across machine types and individual machines, and why.
+  \item Assess how service tickets and repairs respond to those failures.
+  \item Turn the findings into recommendations IPA can act on.
+\end{enumerate}
+
+\subsection{Scope and Limitations}
+Our analysis was restricted to the data given to us at the start of the project: the clearView telemetry database (August 2025 to August 2026), its device list, and the Salesforce case export, which we used only to compare failures with service tickets. We did not have repair costs, parts data or restocking schedules, so results are expressed in failures rather than dollars. Code meanings and machine families are our inference confirmed by IPA.
+
+\subsection{Report Organization}
+The remainder of this report is organized as follows. Section~\ref{sec:method} describes the methodology and defines our terms, Section~\ref{sec:methods} summarizes the methods, Sections~\ref{sec:results} and~\ref{sec:figures} present the results, Section~\ref{sec:discussion} discusses their implications and gives our recommendations, and Section~\ref{sec:conclusion} concludes.
+
+%======================== 2 Methodology ========================
+\section{Methodology}\label{sec:method}
+We obtained the data through IPA's secure SharePoint platform and queried the 15\,GB SQLite database in DBeaver and Jupyter. We then ran the analyses outlined in Figure~\ref{fig:flow}.
+
+\begin{figure}[H]
+\centering
+{\hyphenpenalty=10000\exhyphenpenalty=10000
+\begin{tikzpicture}[
+  font=\scriptsize,
+  every node/.style={align=center},
+  data/.style={draw=datagrey, fill=white, rounded corners=2pt, text width=3.05cm, minimum height=0.85cm, inner sep=2pt},
+  work/.style={draw=cobalt, fill=cobalt!6, rounded corners=2pt, text width=3.05cm, minimum height=0.85cm, inner sep=2pt},
+  rec/.style={draw=cobalt, fill=cobalt, text=white, rounded corners=2pt, text width=3.05cm, minimum height=0.85cm, inner sep=2pt},
+  rowlab/.style={text width=1.75cm, align=left, font=\scriptsize\bfseries},
+  phase/.style={font=\scriptsize\bfseries, text width=3.1cm},
+  arr/.style={-{Stealth[length=1.6mm]}, semithick, cobalt},
+  feed/.style={-{Stealth[length=1.6mm]}, semithick, datagrey},
+  ipa/.style={-{Stealth[length=1.6mm]}, semithick, cobalt, dashed}]
+\def\cA{3.6}\def\cB{6.95}\def\cC{10.3}\def\cD{13.65}
+\node[phase] at (\cA,0.6) {1 Define failures};
+\node[phase] at (\cB,0.6) {2 Where they concentrate};
+\node[phase] at (\cC,0.6) {3 Why, and for how long};
+\node[phase] at (\cD,0.6) {4 Service response};
+\begin{scope}[on background layer]
+\fill[band] (0,0.2) rectangle (15.25,-2.35);
+\fill[band] (0,-4.85) rectangle (15.25,-8.2);
+\end{scope}
+\node[rowlab, anchor=west] at (0.1,-1.1) {IPA's data and guidance};
+\node[rowlab, anchor=west] at (0.1,-3.55) {Failures and\\stock-outs};
+\node[rowlab, anchor=west] at (0.1,-6.45) {Machine faults};
+\node[rowlab, anchor=west] at (0.1,-9.4) {Service and repairs};
+% row 1
+\node[data] (tele) at (\cA,-0.6) {\textbf{Telemetry database}\\118M transactions};
+\node[data] (dev)  at (\cA,-1.75) {\textbf{Device list}\\7,183 machines};
+\node[data] (guid) at (\cB,-1.15) {\textbf{IPA guidance}\\door issues are mechanical};
+\node[data] (tix)  at (\cD,-1.15) {\textbf{Service case export}\\7,471 tickets};
+% row 2
+\node[work] (cats) at (\cA,-2.95) {\textbf{Failure categories}\\1 in 15 uses fails};
+\node[work] (cust) at (\cA,-4.1)  {\textbf{Customer machines}\\6,636 kept};
+\node[work] (codes) at (\cB,-2.95) {\textbf{Top codes by family}\\2 error codes cover 89\% of Linen Center failures};
+\node[work] (stock) at (\cB,-4.35) {\textbf{Stock-outs}\\47 per 1,000 dispensing uses};
+% row 3
+\node[work] (worst) at (\cB,-5.6) {\textbf{Worst 10\%}\\up to 59\% of faults};
+\node[work] (kinds) at (\cC,-5.6) {\textbf{Fault kinds}\\doors, arm, locks};
+\node[work] (pers)  at (\cC,-6.72) {\textbf{Persistence}\\25--68\% stay worst};
+\node[work] (wide)  at (\cC,-7.84)  {\textbf{Type-wide faults}\\\texttt{mlc-1}, \texttt{sd-49}};
+% row 4
+\node[work] (gap)   at (\cD,-8.85) {\textbf{Service gap}\\faults 4--12$\times$, tickets 1--2.5$\times$};
+\node[work] (never) at (\cD,-10.0) {\textbf{Never ticketed}\\37\% of machine faults};
+\node[work] (rep)   at (\cD,-11.15) {\textbf{Repairs}\\arm $-$71\%, curtain $-$26\%};
+\node[work] (again) at (\cD,-12.3) {\textbf{Repeat tickets}\\32--37\% vs.\ 20--23\%};
+% arrows
+\draw[feed] (tele.east) -- ++(0.12,0) |- ([yshift=1.5mm]cats.east);
+\draw[feed] (dev.south) -- (cats.north);
+\draw[arr] (cats) -- (cust);
+\draw[arr] ([yshift=-1.5mm]cats.east) -- ([yshift=-1.5mm]codes.west);
+\draw[arr] (cats.east) -- ++(0.2,0) |- (stock.west);
+\draw[ipa] (guid.south) -- (codes.north);
+\draw[arr] (cust.south) |- (worst.west);
+\draw[arr] (worst.east) -- (kinds.west);
+\draw[arr] (kinds) -- (pers);
+\draw[arr] (pers) -- (wide);
+\draw[arr] (worst.south) |- (gap.west);
+\draw[feed] (tix.south) -- ++(0,-0.5) -| ([xshift=12mm]gap.north);
+\draw[arr] (gap) -- (never);
+\draw[arr] (never) -- (rep);
+\draw[arr] (rep) -- (again);
+% key
+\node[anchor=north west, text width=6.5cm, align=left] at (0.1,-10.4) {%
+\textbf{Key}\\[3pt]
+\tikz{\draw[datagrey,fill=white,rounded corners=1pt] (0,0) rectangle (0.35,0.2);}~IPA's data \quad
+\tikz{\draw[cobalt,fill=cobalt!6,rounded corners=1pt] (0,0) rectangle (0.35,0.2);}~analysis step\\[3pt]
+\tikz{\draw[-{Stealth[length=1.4mm]},semithick,cobalt] (0,0) -- (0.5,0);}~feeds the next step \quad
+\tikz{\draw[-{Stealth[length=1.4mm]},semithick,datagrey] (0,0) -- (0.5,0);}~data source\\[3pt]
+\tikz{\draw[-{Stealth[length=1.4mm]},semithick,cobalt,dashed] (0,0) -- (0.5,0);}~IPA guidance};
+\end{tikzpicture}}
+\caption{Roper IPA machine-failure analysis overview. The rows are kinds of work and the columns are phases in order. Each box gives the step and its headline result; arrows show which step feeds the next. The dashed arrow carries IPA's guidance that door codes count as mechanical faults.}
+\label{fig:flow}
+\end{figure}
+
+\subsection{Definitions}
+We define the terms used in the Methods and Results, grouped by the rows of Figure~\ref{fig:flow}. Statistical methods are named in brackets.
+
+\step{IPA's data and guidance}
+\begin{description}[leftmargin=1em,style=nextline,itemsep=2pt]
+  \item[Transaction (use):] One row of clearView's \texttt{transaction\_events} table: one attempt to use a machine, with its local date and a result code. 118,047,569 transactions from Aug 1st, 2025, to Aug 28th, 2026.
+  \item[Success and failure:] Code 00 is a successful use. Any other code is a \emph{failed use}. \newpage
+  \item[Service ticket and unplanned ticket:] One Case Number in the Salesforce export (7,471). Unplanned tickets exclude planned work (Preventative Maintenance, Installation, Install Case), cancelled requests and duplicates, leaving 7,186. Tickets are matched to machines by exact serial number.
+  \item[IPA guidance:] Door codes count as mechanical faults, as IPA advised.
+\end{description}
+
+\step{Failures and stock-outs}
+\begin{description}[leftmargin=1em,style=nextline,itemsep=2pt]
+  \item[Failure category:] Every result code is assigned to one category (Table~\ref{tab:codes}).
+  \item[Customer machine:] A device that logged at least one transaction, excluding internal, test and warehouse units: 309 devices on IPA's internal host with no location name, 5 at the Ricoh Tucker Training Facility and 1 at IPA Engineering. This leaves 6,636 customer machines.
+  \item[Machine type and family:] Type is the device's clearView machine type (e.g.\ \texttt{mlc-1}, \texttt{scrubex2.0-2}; blank = Unknown). Families group types: alEx Linen Center (\texttt{mlc-1}, \texttt{alex2.0-*}), scrubEx (\texttt{scrubex*}), alEx SD (\texttt{sd-*}) and scrubBank (\texttt{sbsx-*}). Families are inferred from the codes each type records.
+  \item[Stock-out rate:] Codes 03 and 77 per 1,000 uses, on dispensing machine types only (Linen Centers and return machines record virtually no stock-outs): 3,771 machines and 68.4 million uses.
+  \item[Excess stock-outs and hotspot:] A site's stock-outs minus those expected at the fleet rate, for sites with at least 10,000 uses; the hotspots are the 25 sites with the most excess.
+\end{description}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}L{3.6cm}X@{}}
+\toprule
+Category & Codes \\
+\midrule
+Stock-out & 03 (item not available), 77 (item not stocked) \\
+Mechanical fault & Door blocked (15, 81); door left open or not closed (20, 30, 41--48, 56, 57, 79, 80); door not locked (26, 27, 58, 59); other mechanical, including arm, slot, scale and switches (02, 11, 14, 16--18, 31--35, 66, 67) \\
+User behavior & 04, 19, 60, 61, 78 \\
+Incomplete transaction & 01 (timeout) \\
+Operational & 76 (return bin full) \\
+Electronics/software & 05, 13, 25 \\
+Undefined & 28 \\
+\bottomrule
+\end{tabularx}
+\caption{Failure categories and their codes. Mechanical faults and electronics are \emph{machine faults}; the four mechanical groups are the \emph{fault kinds}.}
+\label{tab:codes}
+\end{table}
+
+\step{Machine faults}
+\begin{description}[leftmargin=1em,style=nextline,itemsep=2pt]
+  \item[Machine fault and fault rate:] A machine fault is a mechanical or electronics failure. A machine's fault rate is its machine faults divided by its uses.
+  \item[Ranked machine:] A customer machine with at least 1,000 uses in the year, in a type with at least 20 such machines: 5,993 machines, 5,377 of them in the 15 types reported.
+  \item[Worst 10\% and other 90\%:] Within each type, ranked machines are sorted by fault rate and split into tenths; the top tenth is the worst 10\%. The \emph{share from the worst 10\%} is its faults divided by all the type's faults (This would be 10\% if faults were spread evenly).
+  \item[Type-wide fault:] A type whose \emph{other 90\%} still fault often (\texttt{mlc-1}: 1 in 6 uses; \texttt{sd-49}: 1 in 11), so the problem is not confined to a few machines.
+  \item[Persistence:] The year split at Feb 1st, 2026; machines with at least 500 uses in each half are ranked in each half separately. Persistence is the share of the first half's worst 10\% also in the second half's worst 10\% (10\% by chance).
+\end{description}
+
+\step{Service and repairs}
+\begin{description}[leftmargin=1em,style=nextline,itemsep=2pt]
+  \item[Faults ($\times$) and tickets ($\times$):] Two ratios comparing the worst 10\% of a type with the other 90\%:
+\begin{itemize}[leftmargin=1.2em]
+  \item \emph{Faults ($\times$)}: how many times more often the worst machines fault per use (the worst 10\%'s fault rate divided by the other 90\%'s).
+  \item \emph{Tickets ($\times$)}: how many times more service tickets the worst machines get per machine (the worst 10\%'s tickets per machine divided by the other 90\%'s).
+\end{itemize}
+For example, if the worst machines fault 5 times as often as the rest (faults 5$\times$) but receive only 1.5 times as many tickets (tickets 1.5$\times$), they are getting far less service than their faults would suggest. If service kept pace with failures, the two ratios would be similar.
+  \item[Never-ticketed machine:] A ranked machine with no ticket of any kind in the export.
+  \item[Before and after a ticket:] For each unplanned ticket with a close date, the machine's fault rate in the 30 days before it was opened and the 30 days after it was closed, for tickets with at least 200 uses in both windows (4,122 tickets). The change is after divided by before, minus one; we report the median across tickets. \emph{Comparison windows} are the same two windows moved 90 days earlier, on the same machines, when no repair took place.
+  \item[Repeat ticket:] A closed unplanned ticket followed by another unplanned ticket on the same machine within 30 (or 60) days.
+\end{description}
+
+%======================== 3 Methods ========================
+\section{Methods}\label{sec:methods}
+We summarize each step of Figure~\ref{fig:flow} in the figure's row order; Section~\ref{sec:method} defines the terms.
+
+\step{Failure categories:} We counted every transaction's result code over the year, assigned codes to categories with IPA's guidance on doors (Table~\ref{tab:codes}), and compared machine families by share of uses and of failures.
+
+\step{Customer machines:} We identified internal, test and warehouse units by host and location name, removed them, and recomputed every share to confirm that the exclusion changed only machine counts.
+
+\step{Top codes by family:} For each family, we ranked result codes by their share of the family's failed uses.
+
+\step{Stock-outs:} We computed stock-outs per 1,000 uses by machine type and code, and excess stock-outs by site against the fleet rate, grouping the 25 largest hotspots by their dominant code.
+
+\step{Worst 10\%:} Within each type, we ranked machines by fault rate, split them into tenths and compared the worst tenth with the rest [pooled rates]. We required 1,000 uses per machine and 20 machines per type so that rates are not driven by chance.
+
+\step{Fault kinds:} For each type, we compared the share of each fault kind on the worst 10\% and the other 90\%, and report the kind that separates them most.
+
+\step{Persistence and type-wide faults:} We repeated the ranking in each half of the year and measured the overlap of the two worst-10\% groups against the 10\% expected by chance, and identified types whose typical machines also fault often.
+
+\step{Service gap and never-ticketed machines:} We compared faults and tickets on the worst 10\% and the other 90\%, the share of machines with no ticket, and the share of all machine faults on machines never ticketed.
+
+\step{Repairs:} For each unplanned ticket, we compared the machine's fault rate 30 days before with 30 days after, against comparison windows 90 days earlier [median change], by family and by Trouble Code Category.
+
+\step{Repeat tickets:} For each closed unplanned ticket, we measured how often another unplanned ticket followed on the same machine within 30 and 60 days, on the worst 10\% and the other 90\% of each family.
+
+%======================== 4 Results ========================
+\section{Results}\label{sec:results}
+\step{Failure categories:} About 1 in 15 uses fails (7,878,919 of 118 million, 6.7\%). Stock-outs are 41.1\% of failures and mechanical faults 38.8\%, and doors account for 72\% of mechanical faults (blocked doors alone, 15.0\% of all failures). Linen Centers are 14.4\% of uses but 21.4\% of failures (Figure~\ref{fig:whatfails}) \nb{01}.
+
+\step{Customer machines:} Removing 315 internal, test and warehouse units leaves 6,636 customer machines; no share or rate changed \nb{01}.
+
+\step{Top codes by family:} Two door codes, 15 (blocked door) and 26 (open-door dispense), are 89\% of all Linen Center failures. Apart from stock-outs, alEx SD's failures are mostly the SAM arm plus one electronics code (already dispensed, 15.2\%), scrubBank's mostly door locks, and scrubEx's mostly return-side events (Figure~\ref{fig:codes}) \nb{01}.
+
+\step{Stock-outs:} Dispensing machines run out 47.3 times per 1,000 uses: 62\% are code 03 (the item ran out) and 38\% code 77 (the item is not stocked in that machine). Code 77 occurs almost only on scrubEx. The 25 hotspot sites hold about 449,000 excess stock-outs, about 14\% of all stock-outs, and about half of that excess is at sites dominated by code 77 (Figure~\ref{fig:stockouts}) \hyperlink{refstock}{[Stock-out analysis]}.
+
+\step{Worst 10\%:} In most types the worst 10\% of machines cause 30--59\% of the type's machine faults and fault 4--12 times as often as the other 90\%. For scrubEx dispensers, typical machines fault on about 1 in 100 uses while the worst fault on 1 in 11 to 1 in 31 (Figure~\ref{fig:worst}) \nb{02}.
+
+\step{Fault kinds:} Specific parts separate the worst machines: blocked doors on \texttt{mlc-1} (72\% of the worst machines' faults vs.\ 57\%), the arm and slot on scrubEx dispensers (79--89\% vs.\ 52--76\%) and door locks on \texttt{sbsx-51} (85\% vs.\ 28\%) (Figure~\ref{fig:kinds}) \nb{02}.
+
+\step{Persistence and type-wide faults:} In every large type, 25--68\% of the first half's worst 10\% were still worst in the second half, several times the 10\% expected by chance, and most of all on Linen Centers (\texttt{mlc-1} 68\%, \texttt{alex2.0-3} 65\%). On \texttt{mlc-1} and \texttt{sd-49}, even typical machines fault on 1 in 6 and 1 in 11 uses (Figures~\ref{fig:worst} and~\ref{fig:persist}a) \nb{02}.
+
+\step{Service gap:} The worst 10\% fault 4--12 times as often as the other 90\% but receive only 1.2--2.5 times as many tickets (0.7 for \texttt{sd-49}), and 30\% of the 545 worst machines had no ticket all year. The worst machines are not busier than the rest, so heavy use does not explain their faults (Figure~\ref{fig:gap}) \nb{02}.
+
+\step{Never-ticketed machines:} 53\% of ranked machines had no ticket of any kind, and they carry 37\% of all machine faults, about 1.1 million, including 401,101 on worst-10\% machines (Figure~\ref{fig:persist}b) \nb{02}.
+
+\step{Repairs:} Across 4,122 unplanned tickets, the fault rate fell by a median of 33\% after a ticket, against $+$3\% in the comparison windows, and at least halved after 42\% of tickets. It fell most after SAM (arm, $-$71\%) and Deposit Door ($-$67\%) tickets, least among mechanical parts after Linen Center Curtain tickets ($-$26\%), and barely after Touchscreen ($-$4\%), Computer Board ($-$11\%) and Network tickets, problems the codes do not record. By family, Linen Centers improved least ($-$21\%) (Figure~\ref{fig:repairs}) \nb{02}.
+
+\step{Repeat tickets:} 23\% of closed unplanned tickets are followed by another within 30 days and 31\% within 60. On Linen Centers and scrubEx, tickets on the worst machines are followed by another more often (37\% and 32\% within 30 days) than on the rest (23\% and 20\%); within 60 days, 46\% and 40\% against 32\% and 27\% (Figure~\ref{fig:repeat}) \nb{02}.
+
+%======================== 5 Figures ========================
+\clearpage
+\section{Figures}\label{sec:figures}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig02_what_fails.pdf}
+\caption{About 1 in 15 uses fails; stock-outs (41.1\%) and mechanical faults (38.8\%) are four-fifths of failures, and doors are 72\% of mechanical faults. (a) Categories, 7,878,919 failed uses; (b) mechanical faults by kind, as shares of all failed uses; (c) Linen Centers' share of failures (21.4\%) exceeds their share of uses (14.4\%).}
+\label{fig:whatfails}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig03_top_codes.pdf}
+\caption{Each family fails in its own way: two door codes are 89\% of Linen Center failures, the SAM arm drives alEx SD's machine faults, and stock-outs dominate scrubEx and scrubBank. Cobalt bars are machine faults, grey bars other failures; shares of each family's failed uses.}
+\label{fig:codes}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_stockouts.pdf}
+\caption{Dispensing machines run out 47.3 times per 1,000 uses, and about half of the excess at the 25 hotspot sites is at sites dominated by code 77, a setup or request issue rather than restocking. (a) 3,771 dispensing machines; (b) excess over the fleet rate, sites with at least 10,000 uses. Stock-out analysis by N.\ Muller, before the internal-machine exclusion.}
+\label{fig:stockouts}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig04_worst10.pdf}
+\caption{In most types the worst 10\% of machines cause 30--59\% of the type's machine faults, three to six times an even share; \texttt{mlc-1} and \texttt{sd-49} (grey) fault across the whole type. (a) 15 types, 5,377 ranked machines; (b) fault-rate ratio for the 11 types with at least five worst-10\% machines.}
+\label{fig:worst}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig05_fault_kinds.pdf}
+\caption{Specific parts separate the worst machines from the rest: door locks on \texttt{sbsx-51}, the arm and slot on scrubEx dispensers, and blocked doors on \texttt{mlc-1}. On the return machine \texttt{scrubex2.0-3}, almost all faults are doors left open in both groups. \texttt{sbsx-51} has 4 worst-10\% machines.}
+\label{fig:kinds}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig07_persistence_unticketed.pdf}
+\caption{Bad machines stay bad, and much of the problem is invisible to service. (a) Share of each type's first-half worst 10\% still in the worst 10\% in the second half, machines with at least 500 uses in each half (dashed line: 10\%, chance); (b) 53\% of ranked machines had no ticket all year and carry 37\% of all machine faults.}
+\label{fig:persist}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig06_service_gap.pdf}
+\caption{The worst machines fault 4--12 times as often as the rest but get only 1.2--2.5 times as many tickets, and many are never ticketed. (a) Ratios, worst 10\% to other 90\% (dashed line: 1, the same); (b) machines with no ticket all year. Types with fewer than five worst-10\% machines are omitted.}
+\label{fig:gap}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig08_repairs_unplanned.pdf}
+\caption{Arm and door repairs cut faults sharply; Linen Center curtain repairs much less; and problems the codes do not record (grey) barely change. Median change in fault rate, 30 days after an unplanned ticket vs.\ 30 days before, for 4,122 tickets: (a) Trouble Code Categories with at least 30 tickets; (b) by family (dashed line: all tickets, $-$33\%). In comparison windows without a repair, fault rates changed by $+$3\%.}
+\label{fig:repairs}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/fig09_repeat_unplanned.pdf}
+\caption{On Linen Centers and scrubEx, a ticket on one of the worst machines is followed by another ticket more often than on the rest. Share of closed unplanned tickets followed by another unplanned ticket on the same machine within (a) 30 and (b) 60 days. scrubBank and alEx SD rest on 16 and 5 worst-machine tickets.}
+\label{fig:repeat}
+\end{figure}
+
+%======================== 6 Discussion ========================
+\section{Discussion}\label{sec:discussion}
+\subsection{Interpretation of Results}
+We highlight four insights from the Results.
+
+First, \textbf{machine faults are concentrated, specific and persistent}. In most types a tenth of the machines cause a third to over half of the faults, they fail for identifiable reasons, and the same machines stay worst. A short, regularly refreshed list of machines, visited with the likely part in hand, would address a large share of faults.
+
+Second, \textbf{waiting for calls misses much of the problem}. The worst machines are under-served relative to their faults, and more than a third of machine faults occur on machines that never had a ticket. IPA's service data alone cannot show where its machines are failing; the machine data can.
+
+Third, \textbf{some problems are design problems, not machine problems}. \texttt{mlc-1} faults on 1 in 5 uses across the whole type, two door codes are 89\% of Linen Center failures, curtain repairs cut faults least, Linen Centers improve least after repairs, and tickets on the worst Linen Centers are followed by another ticket most often. This points to the curtain door and how linen is loaded rather than to individual machines.
+
+Fourth, \textbf{stock-outs, the largest category, are a supply problem with two causes}: items running out (code 03), which needs restocking, and items not stocked in that machine (code 77), which needs setup or user guidance and is concentrated at a few sites.
+
+\subsection{Recommendations}
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Proactively service the worst machines.} Use the per-type rankings to visit the worst 10\% of each type (545 machines across 15 types) without waiting for a call; 30\% of them have never had a ticket. Start with the types where the worst machines cause the largest share of faults (\texttt{scrubex-1}, \texttt{alex2.0-3}, \texttt{alex2.0-1}, \texttt{scrubex-2}).
+  \item \textbf{Fix the part the data points to.} Give technicians the likely failing part before the visit: doors on Linen Centers, the arm on scrubEx dispensers, locks on scrubBank. Arm and door repairs already show the largest drops in faults.
+  \item \textbf{Refresh the list regularly,} for example quarterly: many worst machines stay bad, but new ones appear, especially among scrubEx 2.0 types.
+  \item \textbf{Review the Linen Center design and loading, starting with \texttt{mlc-1}.} Two curtain-door codes make up 89\% of Linen Center failures, its faults are spread across the whole type, and they persist and recur after service.
+  \item \textbf{Tackle stock-outs by cause.} At code-77 sites, review each machine's item setup and user guidance; at code-03 sites, raise stock levels or restock more often.
+  \item \textbf{Test before scaling up.} Service half of the priority machines early and compare them with the other half after a few months, to measure the real effect on faults and tickets.
+\end{enumerate}
+
+\subsection{Sources of Error and Limitations}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Definitions to confirm with IPA:} code meanings (especially 03, 77, 28 and door codes on return machines), families and the internal-unit exclusion are our inference.
+  \item \textbf{Associations, not causes:} the results show where faults concentrate and what they go with; a trial (recommendation 6) is needed to confirm the effect of acting on them.
+  \item \textbf{Each code counts once:} a machine stuck in an error may log the same code repeatedly, inflating its fault count.
+  \item \textbf{Door codes count as mechanical faults,} although some, such as a door left open on a return machine, may partly reflect users.
+  \item \textbf{Repair effects may be somewhat overstated,} because tickets tend to be opened when a machine is at its worst; the comparison windows show that fault rates barely change on their own ($+$3\%), but the differences between categories are more reliable than the exact percentages. A repeat ticket is not necessarily a failed repair.
+  \item \textbf{Ticket populations differ by analysis:} the repair and repeat-ticket analyses use the 7,186 unplanned tickets (on ranked machines), while the service-gap and never-ticketed results count tickets of any kind.
+  \item \textbf{Small groups:} results for scrubBank, alEx SD and \texttt{alex2.0-4} rest on few machines, and many alEx SD machines in the device list send no telemetry.
+  \item \textbf{The stock-out analysis} was run before the internal-machine exclusion (a negligible difference) and groups types by product-code prefix.
+  \item \textbf{One year of data} may not reflect the fleet's current conditions.
+\end{itemize}
+
+%======================== 7 Conclusion ========================
+\section{Conclusion and Future Work}\label{sec:conclusion}
+\subsection{Summary of Findings}
+Our analysis of the clearView telemetry showed that about 1 in 15 uses fails, mostly through stock-outs and door faults, and that each machine family fails in its own way. Machine faults concentrate in a persistent minority of machines with specific failing parts, while two types, \texttt{mlc-1} and \texttt{sd-49}, fail across the board. Service tickets capture these failures poorly: the worst machines are under-served, and more than a third of machine faults occur on machines never ticketed. Targeting the worst machines and their failing parts, reviewing the Linen Center curtain design, and tackling stock-outs by cause are the most direct ways to act on these findings.
+
+\subsection{Future Work}
+\begin{itemize}[leftmargin=*]
+  \item Run a trial of proactive service on the worst machines to measure its effect on faults and tickets.
+  \item Review the Linen Center curtain door and loading with IPA's engineering team.
+  \item Confirm the remaining code meanings with IPA.
+  \item Use the failure analysis as the basis for weekly lists of machines likely to fail.
+\end{itemize}
+
+\section*{Acknowledgments}
+\addcontentsline{toc}{section}{Acknowledgments}
+We thank IPA for the data and guidance supporting this report; our mentor, Dan Kaskinen, for always directing us toward value delivery; and Nathanael Muller for the stock-out analysis summarized in this report.
+
+\section*{References}
+\addcontentsline{toc}{section}{References}
+{\sloppy
+\begin{description}[leftmargin=1.5em,labelindent=0pt,itemsep=3pt,font=\normalfont\bfseries]
+\item[\hypertarget{nb01}{Notebook 01.}] Customer-machine exclusion, failure categories, machine families, top codes by family and the machine ranking table. SQL script, \href{https://github.com/vrnv1v2/ALabFailureAnalysis/blob/main/sql/01_failure_analysis.sql}{\texttt{sql/01\_failure\_analysis.sql}}, 2026.
+\item[\hypertarget{nb02}{Notebook 02.}] Worst-10\% analysis, fault kinds, service gap, persistence, never-ticketed machines, repairs and repeat tickets (on unplanned tickets). Jupyter notebook, \href{https://github.com/vrnv1v2/ALabFailureAnalysis/blob/main/notebooks/02_failure_analysis.ipynb}{\texttt{notebooks/02\_failure\_\allowbreak analysis.ipynb}}, 2026.
+\item[\hypertarget{refstock}{Stock-out analysis.}] N.~Muller. \emph{IPA Stock-out Analysis.} MIT 15.572 Analytics Lab, 2026.
+\end{description}}
+
+\appendix
+\section{Code Listings}\label{app:code}
+{\sloppy All analyses are in the project repository, \url{https://github.com/vrnv1v2/ALabFailureAnalysis}: \texttt{sql/01\_failure\_analysis.sql} (Notebook 01) and \texttt{notebooks/02\_failure\_analysis.ipynb} (Notebook 02). The SQL script runs in DBeaver or \texttt{sqlite3} on the clearView SQLite database and creates the view \texttt{devices\_excl\_internal}, which defines customer machines, and the table \texttt{machine\_rankings}, which the notebook reads together with the Salesforce case export. The repository's README explains how to run both. No data is included in the repository; the per-type rankings of every ranked machine, and the lists of excluded internal machines, were shared with IPA separately.\par}
+
+\end{document}

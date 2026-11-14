@@ -1,0 +1,25 @@
+# Data and outputs: never commit (confidential IPA data)
+*.db
+*.sqlite
+*.sqlite3
+*.pkl
+*.csv
+*.xlsx
+*.parquet
+analysis_outputs/
+health_model_outputs/
+Deliverables*/
+
+# Python / Jupyter
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
