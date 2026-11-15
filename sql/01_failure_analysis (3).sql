@@ -9,6 +9,14 @@
    Tables used: transaction_events, devices, transaction_codes, SalesForce.
    No data is stored in this repository.
 
+   !! RUN ONE PART AT A TIME. Do not select the whole file and execute it: several parts
+   !! start by deleting and rebuilding a table (e.g. machine_rankings), and a later error would
+   !! leave that table missing. The [SLOW] steps use CREATE TABLE IF NOT EXISTS, so they do
+   !! nothing if their table already exists (drop it yourself first to rebuild it).
+   Tables and views this file creates: devices_excl_internal, customer_machines, fault_codes,
+   device_code_totals, device_half_faults, tickets, machine_rankings, report_types, device_day_faults.
+   (It does not use or change any other table, e.g. an older code_buckets.)
+
    HOW IT IS ORGANISED
      PART A  Setup: customer machines, code categories, summary tables, unplanned tickets
      PART B  What fails and how often          (Results: failure categories, top codes;  Figures 2-3)
@@ -34,14 +42,14 @@
 --       309 devices on the internal host with no location name, 5 at the Ricoh Tucker
 --       Training Facility, and 1 at IPA Engineering.
 -- Report: Definitions "Customer machine"; Results "Customer machines".
-DROP VIEW IF EXISTS devices_excl_internal;
-CREATE VIEW devices_excl_internal AS
+CREATE VIEW IF NOT EXISTS devices_excl_internal AS
 SELECT *
 FROM devices
 WHERE NOT (clearview_url LIKE '%ipa-production.thinkipa.net%'
            AND TRIM(COALESCE(location_name, '')) = '')
-  AND COALESCE(location_name, '') NOT LIKE 'Ricoh Americas Corporation%'
-  AND COALESCE(location_name, '') <> 'IPA Engineering';
+  AND location_name NOT LIKE 'Ricoh Americas Corporation%'
+  AND location_name <> 'IPA Engineering';
+-- (Exactly the project's original definition. IF NOT EXISTS keeps an existing view unchanged.)
 
 -- A2. Customer machines with their type and family ----------------------------------------
 -- What: adds a clean machine type and the family (inferred from the codes each type records):
@@ -62,19 +70,28 @@ FROM devices_excl_internal d;
 -- A3. Failure categories and fault kinds (Table 1 of the report) ---------------------------
 -- What: maps every result code to its category; mechanical and electronics codes also get a
 --       fault kind. Door codes count as mechanical faults, as IPA advised.
-DROP TABLE IF EXISTS code_buckets;
-CREATE TABLE code_buckets (transaction_code TEXT PRIMARY KEY, bucket TEXT, fault_kind TEXT);
-INSERT INTO code_buckets VALUES
+--       Fault kinds (report names):
+--         door_blocked     = "Door blocked or did not open"    15, 81, 11
+--         door_left_open   = "Door left open or not closed"    20, 30, 41-48, 56, 57, 79, 80
+--         door_not_locked  = "Door lock fault"                 02, 26, 27, 58, 59
+--                            (on Linen Centers this is code 26, open-door dispense)
+--         other_mechanical = arm, slot, scale, switches        14, 16, 17, 18, 31-35, 66, 67
+--         electronics      = 05, 13, 25
+-- Note: named fault_codes (not code_buckets) so it does not overwrite the project's original
+--       code_buckets table, which has a different layout (4 columns).
+DROP TABLE IF EXISTS fault_codes;
+CREATE TABLE fault_codes (transaction_code TEXT PRIMARY KEY, bucket TEXT, fault_kind TEXT);
+INSERT INTO fault_codes VALUES
  ('03','Stock-out',NULL), ('77','Stock-out',NULL),
- ('15','Mechanical','door_blocked'), ('81','Mechanical','door_blocked'),
+ ('15','Mechanical','door_blocked'), ('81','Mechanical','door_blocked'), ('11','Mechanical','door_blocked'),
  ('20','Mechanical','door_left_open'), ('30','Mechanical','door_left_open'),
  ('41','Mechanical','door_left_open'), ('42','Mechanical','door_left_open'), ('43','Mechanical','door_left_open'),
  ('44','Mechanical','door_left_open'), ('45','Mechanical','door_left_open'), ('46','Mechanical','door_left_open'),
  ('47','Mechanical','door_left_open'), ('48','Mechanical','door_left_open'), ('56','Mechanical','door_left_open'),
  ('57','Mechanical','door_left_open'), ('79','Mechanical','door_left_open'), ('80','Mechanical','door_left_open'),
- ('26','Mechanical','door_not_locked'), ('27','Mechanical','door_not_locked'),
+ ('02','Mechanical','door_not_locked'), ('26','Mechanical','door_not_locked'), ('27','Mechanical','door_not_locked'),
  ('58','Mechanical','door_not_locked'), ('59','Mechanical','door_not_locked'),
- ('02','Mechanical','other_mechanical'), ('11','Mechanical','other_mechanical'), ('14','Mechanical','other_mechanical'),
+ ('14','Mechanical','other_mechanical'),
  ('16','Mechanical','other_mechanical'), ('17','Mechanical','other_mechanical'), ('18','Mechanical','other_mechanical'),
  ('31','Mechanical','other_mechanical'), ('32','Mechanical','other_mechanical'), ('33','Mechanical','other_mechanical'),
  ('34','Mechanical','other_mechanical'), ('35','Mechanical','other_mechanical'), ('66','Mechanical','other_mechanical'),
@@ -89,8 +106,7 @@ INSERT INTO code_buckets VALUES
 
 -- A4. [SLOW] Uses per machine per result code, whole year ------------------------------------
 -- What: the main summary table; almost every later query reads this instead of the 118M rows.
-DROP TABLE IF EXISTS device_code_totals;
-CREATE TABLE device_code_totals AS
+CREATE TABLE IF NOT EXISTS device_code_totals AS
 SELECT external_device_id, TRIM(transaction_code) AS transaction_code, COUNT(*) AS n
 FROM transaction_events
 GROUP BY 1, 2;
@@ -98,15 +114,16 @@ CREATE INDEX IF NOT EXISTS idx_dct_device ON device_code_totals(external_device_
 
 -- A5. [SLOW] Uses and machine faults per machine in each half of the year ---------------------
 -- What: for the persistence analysis (Part F) and active days. Halves: before / from Feb 1st, 2026.
-DROP TABLE IF EXISTS device_half_faults;
-CREATE TABLE device_half_faults AS
+CREATE TABLE IF NOT EXISTS device_half_faults AS
 SELECT t.external_device_id,
        CASE WHEN SUBSTR(t.transaction_date_local, 1, 10) < '2026-02-01' THEN 1 ELSE 2 END AS half,
        COUNT(*) AS txns,
        SUM(CASE WHEN b.bucket IN ('Mechanical', 'Electronics') THEN 1 ELSE 0 END) AS machine_faults,
-       COUNT(DISTINCT SUBSTR(t.transaction_date_local, 1, 10)) AS active_days
+       COUNT(DISTINCT SUBSTR(t.transaction_date_local, 1, 10)) AS active_days,
+       MIN(SUBSTR(t.transaction_date_local, 1, 10)) AS first_day,
+       MAX(SUBSTR(t.transaction_date_local, 1, 10)) AS last_day
 FROM transaction_events t
-LEFT JOIN code_buckets b ON TRIM(t.transaction_code) = b.transaction_code
+LEFT JOIN fault_codes b ON TRIM(t.transaction_code) = b.transaction_code
 GROUP BY 1, 2;
 
 -- A6. Service tickets with parsed dates and the unplanned flag --------------------------------
@@ -161,7 +178,7 @@ SELECT COALESCE(b.bucket, 'Invalid value') AS category,
        ROUND(100.0 * SUM(t.n) / SUM(SUM(t.n)) OVER (), 1) AS pct_of_failures
 FROM device_code_totals t
 JOIN customer_machines c ON t.external_device_id = c.external_device_id
-LEFT JOIN code_buckets b ON t.transaction_code = b.transaction_code
+LEFT JOIN fault_codes b ON t.transaction_code = b.transaction_code
 WHERE t.transaction_code <> '00'
 GROUP BY 1
 ORDER BY failed_uses DESC;
@@ -177,8 +194,9 @@ JOIN customer_machines c ON t.external_device_id = c.external_device_id;
 
 -- B3. Mechanical faults by kind (Figure 2b) -------------------------------------------------
 -- What: each fault kind as a share of ALL failed uses.
--- Expected: door blocked 15.0%, other mechanical 10.7%, door left open 8.4%, door not locked 4.7%
---           (doors = 72% of mechanical faults).
+-- Expected (customer machines, codes 02 and 11 in the door groups):
+--           door blocked or did not open 17.0%, other mechanical 8.7%, door left open 8.4%,
+--           door lock fault 4.7% of all failed uses; doors = 78% of mechanical faults.
 SELECT b.fault_kind,
        SUM(t.n) AS failed_uses,
        ROUND(100.0 * SUM(t.n) / (SELECT SUM(t2.n) FROM device_code_totals t2
@@ -186,7 +204,7 @@ SELECT b.fault_kind,
                                  WHERE t2.transaction_code <> '00'), 1) AS pct_of_all_failures
 FROM device_code_totals t
 JOIN customer_machines c ON t.external_device_id = c.external_device_id
-JOIN code_buckets b ON t.transaction_code = b.transaction_code
+JOIN fault_codes b ON t.transaction_code = b.transaction_code
 WHERE b.bucket = 'Mechanical'
 GROUP BY 1
 ORDER BY failed_uses DESC;
@@ -221,7 +239,7 @@ WITH g AS (
 SELECT g.family, g.rnk, g.transaction_code, tc.transaction_description, b.bucket, g.n, g.pct_of_family_failures
 FROM g
 LEFT JOIN transaction_codes tc ON g.transaction_code = tc.transaction_code
-LEFT JOIN code_buckets b ON g.transaction_code = b.transaction_code
+LEFT JOIN fault_codes b ON g.transaction_code = b.transaction_code
 WHERE g.rnk <= 5
 ORDER BY g.family, g.rnk;
 
@@ -266,57 +284,81 @@ WHERE c.family IN ('scrubEx', 'alEx SD', 'scrubBank')
    PART D · RANKING MACHINES WITHIN EACH TYPE   (creates table machine_rankings)
    ===================================================================================== */
 
--- D1. machine_rankings: one row per ranked machine --------------------------------------
--- What: for each customer machine: uses, machine faults, faults of each kind, tickets of any
---       kind, and active days. Ranked machines have at least 1,000 uses, in a type with at least
---       20 such machines. Within each type, machines are split into tenths by fault rate;
---       decile 1 = the worst 10%. Notebook 02 reads this table.
--- Expected: 5,993 ranked machines (5,377 in the 15 report types).
+-- D1. machine_rankings: one row per ranked machine ---------------------------------------
+-- What: the table Notebook 02 reads. Same columns and logic as the table built for the
+--       October deliverables (per-type rankings shared with IPA): customer machines with at
+--       least 1,000 uses, in types with at least 20 such machines, ranked within type by fault
+--       rate (rank_in_type 1 = highest) and split into tenths (decile 1 = worst 10%), with
+--       location, faults by kind (updated grouping, see A3), stock-outs, activity and tickets.
+-- Expected: 5,993 ranked machines (5,377 in the 15 report types; mlc-1 = 417).
 -- Note: tenths are formed with NTILE(10); machines tied exactly at a decile boundary may fall
---       on either side, so individual counts can differ by one from the notebook's rankings.
+--       on either side.
 DROP TABLE IF EXISTS machine_rankings;
 CREATE TABLE machine_rankings AS
-WITH per_machine AS (
-  SELECT c.external_device_id, c.mtype AS machine_type, c.family,
-         c.location_name, c.city, c.state,
-         -- customer account = host part of the clearView URL
-         CASE WHEN INSTR(c.clearview_url, '//') > 0
-              THEN SUBSTR(SUBSTR(c.clearview_url, INSTR(c.clearview_url, '//') + 2), 1,
-                          INSTR(SUBSTR(c.clearview_url, INSTR(c.clearview_url, '//') + 2) || '/', '/') - 1)
-              ELSE c.clearview_url END AS customer_host,
+WITH dev AS (
+  SELECT d.external_device_id,
+         COALESCE(LOWER(TRIM(d.machine_type)), '(blank)') AS machine_type,
          SUM(t.n) AS txns,
-         SUM(CASE WHEN b.bucket IN ('Mechanical', 'Electronics') THEN t.n ELSE 0 END) AS machine_faults,
-         SUM(CASE WHEN b.fault_kind = 'door_blocked'     THEN t.n ELSE 0 END) AS door_blocked,
-         SUM(CASE WHEN b.fault_kind = 'door_left_open'   THEN t.n ELSE 0 END) AS door_left_open,
-         SUM(CASE WHEN b.fault_kind = 'door_not_locked'  THEN t.n ELSE 0 END) AS door_not_locked,
-         SUM(CASE WHEN b.fault_kind = 'other_mechanical' THEN t.n ELSE 0 END) AS other_mechanical,
-         SUM(CASE WHEN b.fault_kind = 'electronics'      THEN t.n ELSE 0 END) AS electronics
+         SUM(CASE WHEN f.bucket IN ('Mechanical', 'Electronics') THEN t.n ELSE 0 END) AS machine_faults,
+         SUM(CASE WHEN f.fault_kind = 'door_blocked'     THEN t.n ELSE 0 END) AS door_blocked,
+         SUM(CASE WHEN f.fault_kind = 'door_left_open'   THEN t.n ELSE 0 END) AS door_left_open,
+         SUM(CASE WHEN f.fault_kind = 'door_not_locked'  THEN t.n ELSE 0 END) AS door_not_locked,
+         SUM(CASE WHEN f.fault_kind = 'other_mechanical' THEN t.n ELSE 0 END) AS other_mechanical,
+         SUM(CASE WHEN f.fault_kind = 'electronics'      THEN t.n ELSE 0 END) AS electronics,
+         SUM(CASE WHEN f.bucket = 'Stock-out'            THEN t.n ELSE 0 END) AS stock_outs
   FROM device_code_totals t
-  JOIN customer_machines c ON t.external_device_id = c.external_device_id
-  LEFT JOIN code_buckets b ON t.transaction_code = b.transaction_code
-  GROUP BY c.external_device_id
+  JOIN devices_excl_internal d ON t.external_device_id = d.external_device_id
+  LEFT JOIN fault_codes f ON TRIM(t.transaction_code) = f.transaction_code
+  GROUP BY 1, 2
+  HAVING SUM(t.n) >= 1000
 ),
-eligible  AS (SELECT * FROM per_machine WHERE txns >= 1000),
-big_types AS (SELECT machine_type FROM eligible GROUP BY machine_type HAVING COUNT(*) >= 20),
-tix       AS (SELECT external_device_id, COUNT(DISTINCT case_number) AS tickets FROM tickets GROUP BY 1),
-active    AS (SELECT external_device_id, SUM(active_days) AS active_days FROM device_half_faults GROUP BY 1),
 ranked AS (
-  SELECT e.*,
-         1000.0 * e.machine_faults / e.txns AS faults_per_1000,
-         NTILE(10) OVER (PARTITION BY e.machine_type ORDER BY 1.0 * e.machine_faults / e.txns DESC) AS decile
-  FROM eligible e JOIN big_types bt ON e.machine_type = bt.machine_type
+  SELECT *,
+         NTILE(10) OVER (PARTITION BY machine_type ORDER BY 1.0 * machine_faults / txns DESC) AS decile,
+         RANK()    OVER (PARTITION BY machine_type ORDER BY 1.0 * machine_faults / txns DESC) AS rank_in_type,
+         COUNT(*)  OVER (PARTITION BY machine_type) AS ranked_in_type
+  FROM dev
+),
+dy AS (
+  SELECT external_device_id, SUM(active_days) AS active_days,
+         MIN(first_day) AS first_active, MAX(last_day) AS last_active
+  FROM device_half_faults
+  GROUP BY 1
+),
+tx AS (
+  SELECT TRIM("Serial #") AS external_device_id, COUNT(*) AS tickets
+  FROM SalesForce
+  GROUP BY 1
 )
-SELECT r.*,
+SELECT r.machine_type,
+       CASE
+         WHEN r.machine_type LIKE 'mlc%' OR r.machine_type LIKE 'alex2.0%' THEN 'alEx Linen Center'
+         WHEN r.machine_type LIKE 'sbsx%' THEN 'scrubBank'
+         WHEN r.machine_type LIKE 'sd%' OR r.machine_type LIKE '%alexsd%' THEN 'alEx SD'
+         WHEN r.machine_type LIKE 'scrubex%' THEN 'scrubEx'
+         ELSE 'Unknown'
+       END AS family,
+       r.rank_in_type, r.ranked_in_type, r.decile,
        CASE WHEN r.decile = 1 THEN 'worst 10%' ELSE 'other 90%' END AS group_label,
-       COALESCE(k.tickets, 0) AS tickets,
-       COALESCE(a.active_days, 0) AS active_days
+       r.external_device_id,
+       d.location_name, d.city, d.state, d.clearview_url AS customer_host,
+       d.device_status, d.cpu_firmware,
+       r.txns, r.machine_faults,
+       ROUND(1000.0 * r.machine_faults / r.txns, 1) AS faults_per_1000,
+       r.door_blocked, r.door_left_open, r.door_not_locked, r.other_mechanical, r.electronics,
+       r.stock_outs,
+       dy.active_days, dy.first_active, dy.last_active,
+       COALESCE(tx.tickets, 0) AS tickets
 FROM ranked r
-LEFT JOIN tix k    ON r.external_device_id = k.external_device_id
-LEFT JOIN active a ON r.external_device_id = a.external_device_id;
+JOIN devices_excl_internal d ON r.external_device_id = d.external_device_id
+LEFT JOIN dy ON r.external_device_id = dy.external_device_id
+LEFT JOIN tx ON r.external_device_id = tx.external_device_id
+WHERE r.ranked_in_type >= 20;
 
 -- Check D1
 SELECT COUNT(*) AS ranked_machines,
-       SUM(CASE WHEN group_label = 'worst 10%' THEN 1 ELSE 0 END) AS worst_10pct_machines
+       SUM(CASE WHEN group_label = 'worst 10%' THEN 1 ELSE 0 END) AS worst_10pct_machines,
+       SUM(CASE WHEN machine_type = 'mlc-1' THEN 1 ELSE 0 END) AS mlc1_machines
 FROM machine_rankings;
 
 -- The 15 machine types shown in the report
@@ -505,14 +547,13 @@ ORDER BY 1, 2 DESC;
    ===================================================================================== */
 
 -- I1. [SLOW] Uses and machine faults per machine per day -------------------------------------
-DROP TABLE IF EXISTS device_day_faults;
-CREATE TABLE device_day_faults AS
+CREATE TABLE IF NOT EXISTS device_day_faults AS
 SELECT t.external_device_id,
        SUBSTR(t.transaction_date_local, 1, 10) AS day,
        COUNT(*) AS txns,
        SUM(CASE WHEN b.bucket IN ('Mechanical', 'Electronics') THEN 1 ELSE 0 END) AS faults
 FROM transaction_events t
-LEFT JOIN code_buckets b ON TRIM(t.transaction_code) = b.transaction_code
+LEFT JOIN fault_codes b ON TRIM(t.transaction_code) = b.transaction_code
 GROUP BY 1, 2;
 
 /* ============================== END OF NOTEBOOK 01 ================================== */

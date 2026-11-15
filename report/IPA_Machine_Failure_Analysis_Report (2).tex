@@ -53,7 +53,7 @@
 \pagenumbering{roman}
 \begin{center}\textbf{Abstract}\end{center}
 \begin{quote}
-\small Roper IPA creates machines that dispense scrubs and linens, maintains their software, and provides service coverage to clients. Its clearView software logs every use of every machine. The company's CEO tasked us with analyzing this previously untapped data for patterns in machine failures. This report presents our failure analysis. We find that about 1 in 15 uses fails, and that four-fifths of failures are stock-outs or mechanical faults, most of them doors. In most machine types, the worst 10\% of machines cause between a fifth and over half of the type's machine faults; they fail for specific reasons (blocked doors on Linen Centers, the arm on scrubEx dispensers, door locks on scrubBank) and largely stay the worst over time. Two types, \texttt{mlc-1} and \texttt{sd-49}, fail across the whole type. Service responds weakly: the worst machines fault 4--12 times as often as the rest but receive only 1.2--2.5 times as many service tickets, and more than a third of machine faults occur on machines that never had a ticket. We close with six recommendations for targeting service, parts and design.
+\small Roper IPA creates machines that dispense scrubs and linens, maintains their software, and provides service coverage to clients. Its clearView software logs every use of every machine. The company's CEO tasked us with analyzing this previously untapped data for patterns in machine failures. This report presents our failure analysis. We find that about 1 in 15 uses fails, and that four-fifths of failures are stock-outs or mechanical faults, most of them doors. In most machine types, the worst 10\% of machines cause between a fifth and over half of the type's machine faults; they fail on one identifiable error code per type (blocked doors on Linen Centers, the dispensing arm or slot doors on scrubEx dispensers, the bottom-door lock on scrubBank) and largely stay the worst over time. Two types, \texttt{mlc-1} and \texttt{sd-49}, fail across the whole type. Service responds weakly: the worst machines fault 4--12 times as often as the rest but receive only 1.2--2.5 times as many service tickets, and more than a third of machine faults occur on machines that never had a ticket. We close with six recommendations for targeting service, parts and design.
 \end{quote}
 
 \tableofcontents
@@ -122,7 +122,7 @@ We obtained the data through IPA's secure SharePoint platform and queried the 15
 \node[work] (stock) at (\cB,-4.35) {\textbf{Stock-outs}\\47 per 1,000 dispensing uses};
 % row 3
 \node[work] (worst) at (\cB,-5.6) {\textbf{Worst 10\%}\\up to 59\% of faults};
-\node[work] (kinds) at (\cC,-5.6) {\textbf{Fault kinds}\\doors, arm, locks};
+\node[work] (kinds) at (\cC,-5.6) {\textbf{Fault kinds and codes}\\one code per type};
 \node[work] (pers)  at (\cC,-6.72) {\textbf{Persistence}\\25--68\% stay worst};
 \node[work] (wide)  at (\cC,-7.84)  {\textbf{Type-wide faults}\\\texttt{mlc-1}, \texttt{sd-49}};
 % row 4
@@ -186,7 +186,7 @@ We define the terms used in the Methods and Results, grouped by the rows of Figu
 Category & Codes \\
 \midrule
 Stock-out & 03 (item not available), 77 (item not stocked) \\
-Mechanical fault & Door blocked (15, 81); door left open or not closed (20, 30, 41--48, 56, 57, 79, 80); door not locked (26, 27, 58, 59); other mechanical, including arm, slot, scale and switches (02, 11, 14, 16--18, 31--35, 66, 67) \\
+Mechanical fault & Door blocked or did not open (15, 81, 11); door left open or not closed (20, 30, 41--48, 56, 57, 79, 80); door lock fault (02, 26, 27, 58, 59; on Linen Centers this is code 26, open-door dispense); other mechanical: arm, slot, scale and switches (14, 16--18, 31--35, 66, 67) \\
 User behavior & 04, 19, 60, 61, 78 \\
 Incomplete transaction & 01 (timeout) \\
 Operational & 76 (return bin full) \\
@@ -234,7 +234,7 @@ We summarize each step of Figure~\ref{fig:flow} in the figure's row order; Secti
 
 \step{Worst 10\%:} Within each type, we ranked machines by fault rate, split them into tenths and compared the worst tenth with the rest [pooled rates]. We required 1,000 uses per machine and 20 machines per type so that rates are not driven by chance.
 
-\step{Fault kinds:} For each type, we compared the share of each fault kind on the worst 10\% and the other 90\%, and report the kind that separates them most.
+\step{Fault kinds and error codes:} For each type, we compared the share of each fault kind on the worst 10\% and the other 90\%, then broke each kind down into its error codes, and report the code whose share separates the two groups most (the code's share within its kind times the kind's share of all machine faults).
 
 \step{Persistence and type-wide faults:} We repeated the ranking in each half of the year and measured the overlap of the two worst-10\% groups against the 10\% expected by chance, and identified types whose typical machines also fault often.
 
@@ -246,7 +246,7 @@ We summarize each step of Figure~\ref{fig:flow} in the figure's row order; Secti
 
 %======================== 4 Results ========================
 \section{Results}\label{sec:results}
-\step{Failure categories:} About 1 in 15 uses fails (7,878,919 of 118 million, 6.7\%). Stock-outs are 41.1\% of failures and mechanical faults 38.8\%, and doors account for 72\% of mechanical faults (blocked doors alone, 15.0\% of all failures). Linen Centers are 14.4\% of uses but 21.4\% of failures (Figure~\ref{fig:whatfails}) \nb{01}.
+\step{Failure categories:} About 1 in 15 uses fails (7,878,919 of 118 million, 6.7\%). Stock-outs are 41.1\% of failures and mechanical faults 38.8\%, and doors account for 78\% of mechanical faults (doors blocked or not opening alone, 17.0\% of all failures). Linen Centers are 14.4\% of uses but 21.4\% of failures (Figure~\ref{fig:whatfails}) \nb{01}.
 
 \step{Customer machines:} Removing 315 internal, test and warehouse units leaves 6,636 customer machines; no share or rate changed \nb{01}.
 
@@ -256,7 +256,7 @@ We summarize each step of Figure~\ref{fig:flow} in the figure's row order; Secti
 
 \step{Worst 10\%:} In most types the worst 10\% of machines cause 30--59\% of the type's machine faults and fault 4--12 times as often as the other 90\%. For scrubEx dispensers, typical machines fault on about 1 in 100 uses while the worst fault on 1 in 11 to 1 in 31 (Figure~\ref{fig:worst}) \nb{02}.
 
-\step{Fault kinds:} Specific parts separate the worst machines: blocked doors on \texttt{mlc-1} (72\% of the worst machines' faults vs.\ 57\%), the arm and slot on scrubEx dispensers (79--89\% vs.\ 52--76\%) and door locks on \texttt{sbsx-51} (85\% vs.\ 28\%) (Figure~\ref{fig:kinds}) \nb{02}.
+\step{Fault kinds and error codes:} In each type, a single error code sets the worst machines apart from the rest, which points to a specific part (Figure~\ref{fig:kinds}). On Linen Centers it is a blocked door (code 15: 72\% of the worst \texttt{mlc-1} machines' faults vs.\ 57\%), except on \texttt{alex2.0-3}, where the worst machines stand out for bad weight readings from the scale (code 16: 14\% vs.\ 2\%). On scrubEx dispensers it is the slot doors or the dispensing arm: slot doors out of position on \texttt{scrubex-1}, \texttt{scrubex-4} and \texttt{scrubex-5} (code 31: 44\%, 28\% and 20\% vs.\ 4--11\%), the arm out of position on \texttt{scrubex-2} (code 32: 32\% vs.\ 7\%) and the arm not extending on \texttt{scrubex2.0-2} (code 18: 31\% vs.\ 8\%). The arm not extending also dominates on \texttt{sd-49} (code 18: 51\% vs.\ 19\%). On scrubBank it is the door lock (\texttt{sbsx-51}, code 59: 65\% vs.\ 7\%), and on scrubEx machines with a return side it is the receiver deposit door left open (code 79: 36--87\% vs.\ 18--49\%) \nb{02}.
 
 \step{Persistence and type-wide faults:} In every large type, 25--68\% of the first half's worst 10\% were still worst in the second half, several times the 10\% expected by chance, and most of all on Linen Centers (\texttt{mlc-1} 68\%, \texttt{alex2.0-3} 65\%). On \texttt{mlc-1} and \texttt{sd-49}, even typical machines fault on 1 in 6 and 1 in 11 uses (Figures~\ref{fig:worst} and~\ref{fig:persist}a) \nb{02}.
 
@@ -275,7 +275,7 @@ We summarize each step of Figure~\ref{fig:flow} in the figure's row order; Secti
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{figures/fig02_what_fails.pdf}
-\caption{About 1 in 15 uses fails; stock-outs (41.1\%) and mechanical faults (38.8\%) are four-fifths of failures, and doors are 72\% of mechanical faults. (a) Categories, 7,878,919 failed uses; (b) mechanical faults by kind, as shares of all failed uses; (c) Linen Centers' share of failures (21.4\%) exceeds their share of uses (14.4\%).}
+\caption{About 1 in 15 uses fails; stock-outs (41.1\%) and mechanical faults (38.8\%) are four-fifths of failures, and doors are 78\% of mechanical faults. (a) Categories, 7,878,919 failed uses; (b) mechanical faults by kind, as shares of all failed uses on customer machines; (c) Linen Centers' share of failures (21.4\%) exceeds their share of uses (14.4\%).}
 \label{fig:whatfails}
 \end{figure}
 
@@ -302,8 +302,8 @@ We summarize each step of Figure~\ref{fig:flow} in the figure's row order; Secti
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{figures/fig05_fault_kinds.pdf}
-\caption{Specific parts separate the worst machines from the rest: door locks on \texttt{sbsx-51}, the arm and slot on scrubEx dispensers, and blocked doors on \texttt{mlc-1}. On the return machine \texttt{scrubex2.0-3}, almost all faults are doors left open in both groups. \texttt{sbsx-51} has 4 worst-10\% machines.}
+\includegraphics[width=\textwidth]{figures/fig05_fault_codes.pdf}
+\caption{In each type, one error code sets the worst machines apart and points to the part to check. Out of every 100 machine faults, how many come from that code, on the worst 10\% and the other 90\% of the type (error code numbers in brackets). \texttt{alex2.0-4}, \texttt{sbsx-49} and \texttt{sbsx-51} have only 3--4 worst-10\% machines each. The full code breakdown is in Notebook 02.}
 \label{fig:kinds}
 \end{figure}
 
@@ -340,7 +340,7 @@ We summarize each step of Figure~\ref{fig:flow} in the figure's row order; Secti
 \subsection{Interpretation of Results}
 We highlight four insights from the Results.
 
-First, \textbf{machine faults are concentrated, specific and persistent}. In most types a tenth of the machines cause a third to over half of the faults, they fail for identifiable reasons, and the same machines stay worst. A short, regularly refreshed list of machines, visited with the likely part in hand, would address a large share of faults.
+First, \textbf{machine faults are concentrated, specific and persistent}. In most types a tenth of the machines cause a third to over half of the faults, each type's worst machines fail on one identifiable error code, and the same machines stay worst. A short, regularly refreshed list of machines, visited with the likely part in hand, would address a large share of faults.
 
 Second, \textbf{waiting for calls misses much of the problem}. The worst machines are under-served relative to their faults, and more than a third of machine faults occur on machines that never had a ticket. IPA's service data alone cannot show where its machines are failing; the machine data can.
 
@@ -351,7 +351,7 @@ Fourth, \textbf{stock-outs, the largest category, are a supply problem with two 
 \subsection{Recommendations}
 \begin{enumerate}[leftmargin=*]
   \item \textbf{Proactively service the worst machines.} Use the per-type rankings to visit the worst 10\% of each type (545 machines across 15 types) without waiting for a call; 30\% of them have never had a ticket. Start with the types where the worst machines cause the largest share of faults (\texttt{scrubex-1}, \texttt{alex2.0-3}, \texttt{alex2.0-1}, \texttt{scrubex-2}).
-  \item \textbf{Fix the part the data points to.} Give technicians the likely failing part before the visit: doors on Linen Centers, the arm on scrubEx dispensers, locks on scrubBank. Arm and door repairs already show the largest drops in faults.
+  \item \textbf{Fix the part the data points to.} Give technicians the error code and likely part before the visit (Figure~\ref{fig:kinds}): door blockages on Linen Centers and the scale on \texttt{alex2.0-3}; the slot doors on \texttt{scrubex-1}, \texttt{scrubex-4} and \texttt{scrubex-5}, the arm position on \texttt{scrubex-2} and the arm extension on \texttt{scrubex2.0-2} and \texttt{sd-49}; the door locks on scrubBank; and the receiver deposit door on return machines. Arm and door repairs already show the largest drops in faults.
   \item \textbf{Refresh the list regularly,} for example quarterly: many worst machines stay bad, but new ones appear, especially among scrubEx 2.0 types.
   \item \textbf{Review the Linen Center design and loading, starting with \texttt{mlc-1}.} Two curtain-door codes make up 89\% of Linen Center failures, its faults are spread across the whole type, and they persist and recur after service.
   \item \textbf{Tackle stock-outs by cause.} At code-77 sites, review each machine's item setup and user guidance; at code-03 sites, raise stock levels or restock more often.
