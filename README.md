@@ -1,6 +1,6 @@
 # ALabFailureAnalysis: Roper IPA Machine Failure Analysis
 
-MIT 15.572 Analytics Lab, Fall 2026 · Varun Ram Narayanan 
+MIT 15.572 Analytics Lab, Fall 2026
 
 Code behind the machine failure analysis and the weekly early-warning models for Roper IPA's scrub and linen
 dispensing machines: what fails, where machine faults concentrate, why the worst machines are the worst, how
